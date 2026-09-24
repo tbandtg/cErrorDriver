@@ -41,6 +41,10 @@ typedef struct
     uint16_t _crc16; /* CRC16 of the error info for integrity checking */
 } sErrorCompact_t;
 #pragma pack( pop )
+AG_STATIC_ASSERT( ( sizeof( sErrorCompact_t ) % ERROR_STRUCT_ALIGNMENT_BYTES ) == 0,
+                  "sErrorCompact_t must be padded to a multiple of ERROR_STRUCT_ALIGNMENT_BYTES" );
+AG_STATIC_ASSERT( AG_ALIGNOF( sErrorCompact_t ) == ERROR_STRUCT_ALIGNMENT_BYTES,
+                  "sErrorCompact_t must be aligned to ERROR_STRUCT_ALIGNMENT_BYTES" );
 #endif
 #ifndef SERROR_CODE_MESSAGE_PAIR
 #define SERROR_CODE_MESSAGE_PAIR

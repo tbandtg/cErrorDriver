@@ -26,6 +26,12 @@ set ( CMAKE_CXX_STANDARD 14)
 set ( CMAKE_CXX_STANDARD_REQUIRED ON )
 set ( CMAKE_CXX_EXTENSIONS ON )
 
+# sErrorCompact_t (commonTypes.h) now uses AG_STATIC_ASSERT/AG_ALIGNOF, which
+# expand to _Static_assert/_Alignof in C -- MSVC's default C mode predates
+# C11 and doesn't understand those without being told to target C11 explicitly.
+set ( CMAKE_C_STANDARD 11)
+set ( CMAKE_C_STANDARD_REQUIRED ON )
+
 set ( COMPILE_ERROR_DRIVER_LIBRARY_STATIC ON )
 set ( ERROR_DRIVER_LIBRARY_NAME cErrorDriver )
 set ( EXECUTABLE_NAME cErrorDriverDevApp )

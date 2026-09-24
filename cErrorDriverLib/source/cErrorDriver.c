@@ -15,6 +15,10 @@
 #include "cErrorDriverPub.h"
 #include "cErrorDriverVersion.h"
 #include "cCommonErrorCodes.h"
+#include "cErrorDriverConfig.h"
+#if( ERRROR_LOGGING == DEF_TRUE )
+    #include <stdarg.h>
+#endif
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -23,12 +27,16 @@ extern "C" {
 typedef struct
 {
     sCommonDriverControlStruct_t _driverControl; /* Control structure for the error driver */
+#if ( ERROR_LOGGING == DEF_TRUE )
     logCallback_t logMessageFunction; /* Pointer to a function for logging errors */
-    readMemoryFunctionPtr_t readMemoryFunction; /* Pointer to a function that reads memory for the error driver */
-    writeMemoryFunctionPtr_t writeMemoryFunction; /* Pointer to a function for writing memory for the error driver */
+#endif
     calculateCRC16FunctionPtr_t CRC16Function; /* Pointer to a function for calculating CRC16 */
+#if ( WRITE_ERROR_TO_MEMORY == DEF_TRUE )
+    readMemoryFunctionPtr_t readMemoryFunction; /* Pointer to a function that reads memory for the error driver */
+    writeMemoryFunctionPtr_t writeMemoryFunction; /* Pointer to a function for writing memory for the error driver */  
     uint32_t _memoryAddress; /* The starting address of the memory to be used by the error driver */
     uint16_t _memorySizeInBytes; /* Size of the memory in bytes */
+#endif
 } sErrorDriverControlStruct_t;
 
 
@@ -38,7 +46,12 @@ static uint8_t const * getModuleVersionString( void );
 static sCommonVersionStruct_t getModuleVersion( void );
 static uint8_t const * getModuleName( void );
 static bool isDriverInitialized( void );
-
+#if ( ERROR_LOGGING == DEF_TRUE )
+static sErrorCompact_t safeLogCallback( uint16_t moduleId,
+                                        uint16_t line,
+                                        eLoggingType_t type,
+                                        const char *message, ... );
+#endif
 /******************************** Static Global Variables **********************/
 static const uint8_t moduleName[] = "cErrorDriver";
 #define MODULE_ID 31905
@@ -95,11 +108,15 @@ static sErrorDriverControlStruct_t errorDriverControlStruct = {
                             .getModuleVersionFunction = getModuleVersion,
                             .isDriverInitializedFunction = isDriverInitialized },
     },
-    .logMessageFunction = NULL,
+#if ( ERROR_LOGGING == DEF_TRUE )
+    .logMessageFunction = (logCallback_t)safeLogCallback,
+#endif
+#if ( WRITE_ERROR_TO_MEMORY == DEF_TRUE )
     .readMemoryFunction = NULL, 
     .writeMemoryFunction = NULL, 
     ._memoryAddress = 0U, 
     ._memorySizeInBytes = 0U 
+#endif
 };
 
 static sErrorDriverControlStruct_t * const THIS = &errorDriverControlStruct;
@@ -135,6 +152,7 @@ void cErrorDriverDebugAssertSpin( char const * const expression,
     }
 }
 
+
 /**
  * @brief Function to initialize the error driver. This should be called before any other functions are used.
  * @param logCallback Pointer to a function for logging errors. This is used to log errors to the logging driver.
@@ -157,47 +175,50 @@ sErrorCompact_t initErrorDriver( readMemoryFunctionPtr_t readMemory,
     if( THIS->_driverControl._driverInfo._isInitialized == false )
     {
         /** Log callback can be null if logging is not required  */
-        THIS->logMessageFunction = logCallback;
+#if( ERROR_LOGGING == DEF_TRUE )
+        if( logCallback != NULL )
+        {
+            THIS->logMessageFunction = logCallback;
+        }
+#endif
+#if ( WRITE_ERROR_TO_MEMORY == DEF_TRUE )
         THIS->_memoryAddress = memoryAddress;
         THIS->_memorySizeInBytes = memorySizeInBytes;
         /* These functions can be null esp if we are not writing to memory */
         THIS->readMemoryFunction = NULL;
         THIS->writeMemoryFunction = NULL;
-        #if ( WRITE_ERROR_TO_MEMORY == DEF_TRUE )
+        
         if( ( readMemory == NULL ) || 
              ( writeMemory == NULL ) )
         {
             retValue = CREATE_ERROR( ERROR_NULL_POINTER, NULL );
-            if( THIS->logMessageFunction != NULL )
-            {
+#if( ERROR_LOGGING == DEF_TRUE )
                 (void)THIS->logMessageFunction( THIS->_driverControl._driverInfo._moduleID, 
                                           __LINE__, 
                                           LOGGING_TYPE_CRITICAL, 
                                           "Error Driver Initialization Failed: Read or Write Memory function pointer is NULL." );
-            }            
+#endif   
         }
         else if( calculateCRC16Function == NULL )
         {
             retValue = CREATE_ERROR( ERROR_NULL_POINTER, NULL );
-            if( THIS->logMessageFunction != NULL )
-            {
+#if( ERROR_LOGGING == DEF_TRUE )
                 (void)THIS->logMessageFunction( THIS->_driverControl._driverInfo._moduleID, 
                                           __LINE__, 
                                           LOGGING_TYPE_CRITICAL, 
                                           "Error Driver Initialization Failed: Calculate CRC16 function pointer is NULL." );
-            }            
+#endif        
         }
         else if( memorySizeInBytes < sizeof( sErrorCompact_t ) )
         {
             // Memory size is too small to store even one error compact structure.
             retValue = CREATE_ERROR( ERROR_INVALID_PARAMETER, NULL );
-            if( THIS->logMessageFunction != NULL )
-            {
+#if( ERROR_LOGGING == DEF_TRUE )
                 (void)THIS->logMessageFunction( THIS->_driverControl._driverInfo._moduleID, 
                                         __LINE__, 
                                         LOGGING_TYPE_CRITICAL, 
                                         "Error Driver Initialization Failed: Memory size is too small. Minimum size required is %u bytes.", sizeof( sErrorCompact_t ) );
-            }
+#endif
         }     
         else
         {
@@ -205,7 +226,18 @@ sErrorCompact_t initErrorDriver( readMemoryFunctionPtr_t readMemory,
             THIS->writeMemoryFunction = writeMemory;
             THIS->CRC16Function = calculateCRC16Function;
         }
-        #endif
+#else
+        if( calculateCRC16Function == NULL )
+        {
+            retValue = CREATE_ERROR( ERROR_NULL_POINTER, NULL );
+#if( ERROR_LOGGING == DEF_TRUE )
+                (void)THIS->logMessageFunction( THIS->_driverControl._driverInfo._moduleID, 
+                                          __LINE__, 
+                                          LOGGING_TYPE_CRITICAL, 
+                                          "Error Driver Initialization Failed: Calculate CRC16 function pointer is NULL." );
+#endif          
+        }
+#endif
         /* If there were no errors while initializing the driver. */
         if ( retValue._errorCode == ERROR_NONE )        
         {
@@ -228,12 +260,17 @@ sErrorCompact_t initErrorDriver( readMemoryFunctionPtr_t readMemory,
 void resetErrorDriverForTest( void )
 {
     THIS->_driverControl._driverInfo._isInitialized = false;
+#if( ERROR_LOGGING == DEF_TRUE )
     THIS->logMessageFunction = NULL;
+#endif
+    THIS->CRC16Function = NULL;
+#if ( WRITE_ERROR_TO_MEMORY == DEF_TRUE )
     THIS->readMemoryFunction = NULL;
     THIS->writeMemoryFunction = NULL;
-    THIS->CRC16Function = NULL;
+    
     THIS->_memoryAddress = 0U;
     THIS->_memorySizeInBytes = 0U;
+#endif
 }
 #endif
 
@@ -343,26 +380,25 @@ sErrorCompact_t createErrorCompact( uint16_t errorCode,
             }
 
 #if ( LOG_FULL_ERROR_MESSAGE == DEF_TRUE )
+#if ( ERROR_LOGGING == DEF_TRUE )
             /* Log the message to teh system log if the logmessage function is set. */
-            if( THIS->logMessageFunction != NULL )
+            if( errorMessagePtr != NULL )
             {
-                if( errorMessagePtr != NULL )
-                {
-                    // Log Error without a message.
-                    (void)THIS->logMessageFunction( THIS->_driverControl._driverInfo._moduleID, 
-                                            __LINE__, 
-                                            LOGGING_TYPE_ERROR, 
-                                            "Error Code: 0x%04X, Module: %s, Line: %u, Message: %s", errorCode, moduleName, lineNumber, errorMessagePtr );
-                }
-                else
-                {
-                    // Log error without a message. 
-                    (void)THIS->logMessageFunction( THIS->_driverControl._driverInfo._moduleID, 
-                                            __LINE__, 
-                                            LOGGING_TYPE_ERROR, 
-                                            "Error Code: 0x%04X, Module: %s, Line: %u, Message: No error message available.", errorCode, moduleName, lineNumber );
-                }
+                // Log Error without a message.
+                (void)THIS->logMessageFunction( THIS->_driverControl._driverInfo._moduleID, 
+                                        __LINE__, 
+                                        LOGGING_TYPE_ERROR, 
+                                        "Error Code: 0x%04X, Module: %s, Line: %u, Message: %s", errorCode, moduleName, lineNumber, errorMessagePtr );
             }
+            else
+            {
+                // Log error without a message. 
+                (void)THIS->logMessageFunction( THIS->_driverControl._driverInfo._moduleID, 
+                                        __LINE__, 
+                                        LOGGING_TYPE_ERROR, 
+                                        "Error Code: 0x%04X, Module: %s, Line: %u, Message: No error message available.", errorCode, moduleName, lineNumber );
+            }
+#endif
 #endif
             
             /* If the driver is initialized then add the error info to the circular buffer.
@@ -376,13 +412,12 @@ sErrorCompact_t createErrorCompact( uint16_t errorCode,
                                                                  VERIFY_MEMORY_WRITE );
                 if( writeCheck != ERROR_NONE )
                 {
-                    if( THIS->logMessageFunction != NULL )
-                    {
+#if ( ERROR_LOGGING == DEF_TRUE )
                         (void)THIS->logMessageFunction( THIS->_driverControl._driverInfo._moduleID, 
                                                   __LINE__, 
                                                   LOGGING_TYPE_CRITICAL, 
                                                   "Error Driver: Failed to write error info to memory. Error Code: 0x%04X", writeCheck );
-                    }
+#endif
                 }
             }
         }
@@ -474,7 +509,25 @@ static bool isDriverInitialized( void )
 {
     return ( THIS->_driverControl._driverInfo._isInitialized );
 }
-
+#if ( ERROR_LOGGING == DEF_TRUE )
+/** 
+ * @brief Safe Logging function for the driver to call so that it doesnt
+ * have to constantly check for null. 
+ * @return error if one occurred.
+ */
+static sErrorCompact_t safeLogCallback( uint16_t moduleId,
+                                        uint16_t line,
+                                        eLoggingType_t type,
+                                        const char *message, ... )
+{
+    sErrorCompact_t retValue = BLANK_ERROR_STRUCT;
+    AG_UNUSED( moduleId);
+    AG_UNUSED( line );
+    AG_UNUSED( type );
+    AG_UNUSED( message );
+    return ( retValue );
+}
+#endif
 #ifdef __cplusplus
 }  /* extern "C" */
 #endif
